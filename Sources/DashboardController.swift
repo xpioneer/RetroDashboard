@@ -50,6 +50,8 @@ final class DashboardController {
 
         stopKeyMonitor()
         window.orderOut(nil)
+        // 恢复菜单栏和 Dock
+        NSApp.presentationOptions = []
         state.reset()
 
         if restoreFocus {
@@ -71,6 +73,8 @@ final class DashboardController {
         }
 
         window.setFrame(screen.frame, display: true)
+        // 隐藏系统菜单栏与 Dock，让面板真正覆盖整个屏幕（旧款 macOS Dashboard 的效果）
+        NSApp.presentationOptions = [.hideMenuBar, .hideDock]
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
 
@@ -88,6 +92,7 @@ final class DashboardController {
             return
         }
         print("[DIAG] NSApp.isActive=\(NSApp.isActive) policy=\(NSApp.activationPolicy().rawValue)")
+        print("[DIAG] panel.level=\(window.level.rawValue) presentationOptions=\(NSApp.presentationOptions.rawValue)")
         print("[DIAG] NSApp.keyWindow=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil")")
         print("[DIAG] panel.isKeyWindow=\(window.isKeyWindow) canBecomeKey=\(window.canBecomeKey)")
         print("[DIAG] firstResponder=\(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil")")
@@ -155,7 +160,8 @@ final class DashboardController {
         panel.becomesKeyOnlyIfNeeded = false
         panel.animationBehavior = .none
 
-        panel.level = .floating
+        // 高于菜单栏(24)与 Dock(20) 的层级，配合 presentationOptions 彻底盖住全屏
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false

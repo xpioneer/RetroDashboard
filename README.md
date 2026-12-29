@@ -2,6 +2,7 @@
 
 macOS 全屏复古 Dashboard（旧款 macOS Dashboard 风格），Swift + AppKit/SwiftUI，不需要 Xcode。
 
+- **真全屏**：打开面板时隐藏系统顶部菜单栏和 Dock（`NSApp.presentationOptions = [.hideMenuBar, .hideDock]`），窗口层级 25 高于原菜单栏(24)/Dock(20)，桌面图标和窗口都被毛玻璃盖住；关闭时自动恢复
 - **背景**：`NSVisualEffectView(.hudWindow, .behindWindow)` 真毛玻璃，会模糊桌面和后面的窗口；不铺实心底色
 - **布局**：顶部内凹玻璃搜索框、中部大图标 widget 网格、底部等宽状态栏、左下角 `+` 按钮（重新扫描应用）
 - **交互**：`⌥ Space` 显示/隐藏，`↑↓` 选择，`⏎` 打开，`Esc` 关闭，点空白处关闭
@@ -29,10 +30,12 @@ SwiftUI `App` 只声明 `Settings` scene、且 `swift run` 产物没有 `Info.pl
 修复在 `AppDelegate.applicationWillFinishLaunching`：
 
 ```swift
-NSApp.setActivationPolicy(.accessory)   // 无 Dock 图标，但可激活、窗口可成为 key window
+NSApp.setActivationPolicy(.regular)   // 可激活、窗口可成为 key window
 ```
 
-想让它在 Dock 里显示，改成 `.regular` 也可以（同样能收键盘输入），但会多一个菜单栏。
+用 `.regular` 而不是 `.accessory` 的原因：`NSApp.presentationOptions = [.hideMenuBar, .hideDock]`
+只在 `.regular` 下才真正隐藏顶部菜单栏和 Dock（`.accessory` 下设置了不生效，
+用 `CGWindowListCopyWindowInfo` 实测确认菜单栏/Dock 依然在屏）。
 
 ## 排查工具
 
@@ -41,8 +44,8 @@ NSApp.setActivationPolicy(.accessory)   // 无 Dock 图标，但可激活、窗�
 RETRO_DASHBOARD_DIAG=1 ./.build/debug/RetroDashboard
 ```
 
-正常输出应包含 `isActive=true`、`policy=1`、`keyWindow=DashboardPanel`、
-`模拟按键 'a': '' -> 'a'  ✅ 输入链路已打通`。
+正常输出应包含 `isActive=true`、`policy=0`、`panel.level=25 presentationOptions=10`、
+`keyWindow=DashboardPanel`、`模拟按键 'a': '' -> 'a'  ✅ 输入链路已打通`。
 
 ```bash
 # 启动即展开面板，方便调界面（不用按快捷键）

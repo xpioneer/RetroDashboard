@@ -26,15 +26,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// 键盘事件不会被投递进来 —— 无论用 SwiftUI TextField、NSTextField、
     /// @FocusState 还是 makeFirstResponder 都收不到任何字符。
     ///
-    /// 设成 .accessory：无 Dock 图标/菜单栏，但可以激活、窗口可以成为 key window，
-    /// 正是 Spotlight / Dashboard 这类热键唤起工具该用的策略。
+    /// 设成 .regular：可激活、窗口可成为 key window，而且系统提供的
+    /// NSApp.presentationOptions = [.hideMenuBar, .hideDock] 只有在 .regular 下
+    /// 才能真正隐藏顶部菜单栏和 Dock（.accessory 下设置了也不生效）。
+    /// 打开面板时隐藏、关闭时恢复，实现旧款 macOS Dashboard 那种真·全屏覆盖。
     func applicationWillFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(.regular)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 兜底：SwiftUI 在 finishLaunching 之后有可能重设策略
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(.regular)
         print(">>> App 启动成功，正在注册全局快捷键 (Option + Space) <<<")
         registerGlobalHotKey()
 
