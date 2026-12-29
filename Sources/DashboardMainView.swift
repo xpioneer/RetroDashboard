@@ -1,10 +1,12 @@
 import AppKit
 import SwiftUI
 
-// MARK: - 真正的毛玻璃（behindWindow 才会模糊窗口后面的桌面/窗口）
+// MARK: - 全屏 behindWindow 玻璃底
+// macOS 26 的 NSGlassEffectView 只能折射"窗口内部"的内容，
+// 要模糊窗口后面的桌面/其他 App，仍必须用 NSVisualEffectView(.behindWindow)。
+// 这一层负责底，上面的控件在 macOS 26 下全部用真正的 Liquid Glass。
 
 struct GlassView: NSViewRepresentable {
-    // 沿用原项目的 .hudWindow 深玻璃，保持原来的背景质感
     var material: NSVisualEffectView.Material = .hudWindow
     var blending: NSVisualEffectView.BlendingMode = .behindWindow
 
@@ -24,39 +26,104 @@ struct GlassView: NSViewRepresentable {
     }
 }
 
-// MARK: - 主界面：全屏复古 Dashboard
+// MARK: - Liquid Glass 兼容封装（macOS 26+ 用液态玻璃，旧系统回退到普通玻璃）
+
+@available(macOS 26.0, *)
+private func liquidGlassStyle(interactive: Bool, tint: Color?) -> Glass {
+    var style = interactive ? Glass.regular.interactive() : Glass.regular
+    if let tint { style = style.tint(tint) }
+    return style
+}
+
+extension View {
+
+    /// 把当前视图包成液态玻璃；旧系统回退到半透明底 + 描边
+    @ViewBuilder
+    func dashboardGlass(
+        cornerRadius: CGFloat,
+        interactive: Bool = false,
+        tint: Color? = nil,
+        selected: Bool = false
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            self.glassEffect(
+                liquidGlassStyle(interactive: interactive, tint: tint),
+                in: shape
+            )
+                .overlay(
+                    shape.strokeBorder(
+                        .white.opacity(selected ? 0.38 : 0.0),
+                        lineWidth: 1
+                    )
+                )
+        } else {
+            self.background(
+                shape.fill(.white.opacity(selected ? 0.17 : 0.10))
+            )
+            .overlay(
+                shape.strokeBorder(
+                    .white.opacity(selected ? 0.32 : 0.14),
+                    lineWidth: 1
+                )
+            )
+        }
+    }
+
+    /// 圆形液态玻璃按钮
+    @ViewBuilder
+    func dashboardCircleGlass() -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            self.background(Circle().fill(.white.opacity(0.10)))
+                .overlay(Circle().strokeBorder(.white.opacity(0.24), lineWidth: 1))
+        }
+    }
+
+    /// macOS 26 的 GlassEffectContainer：让相邻玻璃元素产生光学折射/融合
+    @ViewBuilder
+    func dashboardGlassContainer(spacing: CGFloat = 16) -> some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { self }
+        } else {
+            self
+        }
+    }
+}
+
+// MARK: - 主界面：macOS 26 液态玻璃全屏 Dashboard
 
 struct DashboardMainView: View {
 
     @ObservedObject var state: DashboardState
     @State private var hoveredID: String?
 
-    private let ink = Color(red: 0.96, green: 0.95, blue: 0.90)  // 暖白，偏老系统
+    private let ink = Color(red: 0.96, green: 0.95, blue: 0.90)
     private let aqua = Color(red: 0.55, green: 0.82, blue: 0.92)
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                // ① 玻璃底 —— 不再铺任何实心底色
+                // ① 全屏毛玻璃底（模糊桌面，不铺实心底色）
                 GlassView()
                     .ignoresSafeArea()
 
-                // ② 极淡的复古暗角 / 顶部柔光，只加氛围不盖住玻璃
+                // ② 极淡的暗角与布面纹理
                 vintageLighting
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
 
-                // ③ 细网格纹理（老 Dashboard 的布面质感，透明度极低）
                 gridTexture
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
 
-                // ④ 点空白处关闭（在内容下层，内容空白区可穿透）
+                // ③ 点空白处关闭
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { DashboardController.shared.closeDashboard() }
 
-                // ⑤ 内容：搜索框在上，widget 网格居中铺开，状态栏在下
+                // ④ 液态玻璃控件容器：相邻玻璃会相互折射、融合
                 VStack(spacing: 0) {
                     searchBar
                         .padding(.top, max(56, geo.size.height * 0.10))
@@ -71,8 +138,9 @@ struct DashboardMainView: View {
                         .padding(.bottom, 34)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .dashboardGlassContainer()
 
-                // ⑥ 左下角 "+" —— 还原旧 Dashboard 的 widget 添加按钮（这里用来刷新应用列表）
+                // ⑤ 左下角 "+"（重新扫描应用）
                 VStack {
                     Spacer()
                     HStack {
@@ -83,33 +151,25 @@ struct DashboardMainView: View {
                     .padding(.bottom, 30)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .dashboardGlassContainer()
             }
         }
         .preferredColorScheme(.dark)
         .onAppear { state.loadIfNeeded() }
     }
 
-    // MARK: 复古光效
+    // MARK: 氛围层
 
     private var vintageLighting: some View {
         ZStack {
-            // 顶部一道极淡的高光（中性白，不给玻璃染色）
             LinearGradient(
-                colors: [
-                    .white.opacity(0.045),
-                    Color.clear,
-                ],
+                colors: [.white.opacity(0.045), Color.clear],
                 startPoint: .top,
                 endPoint: .init(x: 0.5, y: 0.42)
             )
 
-            // 四周暗角，只加层次不遮玻璃
             RadialGradient(
-                colors: [
-                    Color.clear,
-                    Color.clear,
-                    Color.black.opacity(0.12),
-                ],
+                colors: [Color.clear, Color.clear, Color.black.opacity(0.12)],
                 center: .center,
                 startRadius: 180,
                 endRadius: 900
@@ -118,7 +178,6 @@ struct DashboardMainView: View {
     }
 
     private var gridTexture: some View {
-        // 22pt 极淡网格，模拟老系统 Dashboard 的亚麻/布面底纹
         Canvas { context, size in
             let step: CGFloat = 22
             context.stroke(
@@ -142,13 +201,13 @@ struct DashboardMainView: View {
         }
     }
 
-    // MARK: 搜索框（内凹玻璃）
+    // MARK: 搜索框：Liquid Glass
 
     private var searchBar: some View {
         HStack(spacing: 14) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(ink.opacity(0.55))
+                .foregroundStyle(ink.opacity(0.6))
 
             SearchField(text: $state.searchText, placeholder: "搜索应用…")
                 .frame(height: 32)
@@ -159,39 +218,18 @@ struct DashboardMainView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(ink.opacity(0.35))
+                        .foregroundStyle(ink.opacity(0.45))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 22)
         .frame(width: 540, height: 60)
-        .background(
-            GlassView(material: .hudWindow, blending: .withinWindow)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.30), .white.opacity(0.06)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-        )
-        .overlay(alignment: .top) {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.white.opacity(0.10))
-                .frame(height: 1)
-                .padding(.horizontal, 18)
-                .padding(.top, 1)
-        }
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+        .dashboardGlass(cornerRadius: 20, interactive: true, tint: aqua.opacity(0.25))
+        .shadow(color: .black.opacity(0.25), radius: 20, y: 10)
     }
 
-    // MARK: Widget 网格
+    // MARK: Widget 网格：每格都是 Liquid Glass
 
     private func resultGrid(maxHeight: CGFloat) -> some View {
         ScrollViewReader { proxy in
@@ -209,6 +247,7 @@ struct DashboardMainView: View {
                             AppTile(
                                 app: app,
                                 ink: ink,
+                                aqua: aqua,
                                 isSelected: index == state.selectedIndex,
                                 isHovered: hoveredID == app.id
                             )
@@ -251,32 +290,36 @@ struct DashboardMainView: View {
         .frame(maxWidth: .infinity, minHeight: 220)
     }
 
-    // MARK: 底部状态栏
+    // MARK: 底部状态栏：Liquid Glass
 
     private var bottomBar: some View {
         HStack(spacing: 18) {
             Text("⌥ SPACE")
-                .foregroundStyle(aqua.opacity(0.5))
+                .foregroundStyle(aqua.opacity(0.65))
 
             Rectangle()
-                .fill(ink.opacity(0.12))
+                .fill(ink.opacity(0.16))
                 .frame(width: 1, height: 12)
 
             Text("\(state.results.count) WIDGETS")
-                .foregroundStyle(ink.opacity(0.35))
+                .foregroundStyle(ink.opacity(0.45))
 
             Spacer()
 
             Text("↑↓ SELECT")
-                .foregroundStyle(ink.opacity(0.30))
+                .foregroundStyle(ink.opacity(0.40))
             Text("⏎ OPEN")
-                .foregroundStyle(ink.opacity(0.30))
+                .foregroundStyle(ink.opacity(0.40))
             Text("ESC CLOSE")
-                .foregroundStyle(ink.opacity(0.30))
+                .foregroundStyle(ink.opacity(0.40))
         }
         .font(.system(size: 11, weight: .medium, design: .monospaced))
-        .frame(width: 1220)
+        .padding(.horizontal, 22)
+        .frame(width: 1220, height: 36)
+        .dashboardGlass(cornerRadius: 14)
     }
+
+    // MARK: 左下角 "+"：Liquid Glass 圆形按钮
 
     private var addButton: some View {
         Button {
@@ -284,37 +327,28 @@ struct DashboardMainView: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(.white.opacity(0.10))
-                    .background(
-                        GlassView(material: .hudWindow, blending: .withinWindow)
-                            .clipShape(Circle())
-                    )
-                Circle()
-                    .strokeBorder(.white.opacity(0.28), lineWidth: 1)
+                    .strokeBorder(.white.opacity(0.24), lineWidth: 1)
                 Text("+")
                     .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(ink.opacity(0.8))
+                    .foregroundStyle(ink.opacity(0.9))
             }
-            .frame(width: 42, height: 42)
+            .frame(width: 44, height: 44)
+            .dashboardCircleGlass()
         }
         .buttonStyle(.plain)
-        .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
         .help("重新扫描已安装的应用")
     }
 }
 
-// MARK: - 单个 widget 图标
+// MARK: - 单个 Liquid Glass widget
 
 struct AppTile: View {
 
     let app: AppItem
     let ink: Color
+    let aqua: Color
     let isSelected: Bool
     let isHovered: Bool
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -322,35 +356,23 @@ struct AppTile: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 88, height: 88)
-                .shadow(color: .black.opacity(0.45), radius: 10, y: 6)
+                .shadow(color: .black.opacity(0.35), radius: 8, y: 5)
 
             Text(app.name)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(ink.opacity(isSelected || isHovered ? 0.95 : 0.72))
+                .foregroundStyle(ink.opacity(isSelected || isHovered ? 1.0 : 0.84))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+                .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
         }
         .frame(width: 140, height: 138)
-        .background(
-            shape.fill(
-                LinearGradient(
-                    colors: [
-                        .white.opacity(isSelected ? 0.18 : (isHovered ? 0.12 : 0.0)),
-                        .white.opacity(isSelected ? 0.06 : 0.0),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+        .dashboardGlass(
+            cornerRadius: 18,
+            interactive: isSelected || isHovered,
+            tint: isSelected ? aqua.opacity(0.35) : nil,
+            selected: isSelected
         )
-        .overlay(
-            shape.strokeBorder(
-                .white.opacity(isSelected ? 0.32 : (isHovered ? 0.14 : 0.0)),
-                lineWidth: 1
-            )
-        )
-        .contentShape(shape)
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .scaleEffect(isHovered ? 1.04 : 1.0)
         .animation(.easeOut(duration: 0.14), value: isHovered)
     }
