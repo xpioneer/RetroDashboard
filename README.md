@@ -4,9 +4,10 @@ macOS 全屏复古 Dashboard（旧款 macOS Dashboard 风格），Swift + AppKit
 
 - **真全屏**：打开面板时隐藏系统顶部菜单栏和 Dock（`NSApp.presentationOptions = [.hideMenuBar, .hideDock]`），窗口层级 25 高于原菜单栏(24)/Dock(20)，桌面图标和窗口都被毛玻璃盖住；关闭时自动恢复
 - **背景**：`NSVisualEffectView(.hudWindow, .behindWindow)` 真毛玻璃，会模糊桌面和后面的窗口；不铺实心底色
-- **液态玻璃**：macOS 26+ 上搜索框、底部状态栏、`+` 按钮使用 SwiftUI `.glassEffect`（`.regular.interactive()`、淡 Aqua 蓝 tint），各自独立 `GlassEffectContainer` 产生折射/融合；**分页区内的 widget 格子用 `.regularMaterial`**——macOS 26 的 `.glassEffect` 走窗口级合成，会绕过 `ScrollView` 裁剪浮到搜索框上方，固定控件才用真液态玻璃。旧系统自动回退到普通玻璃，不破坏 `.macOS(.v14)` 部署目标
-- **布局**：顶部内凹玻璃搜索框、中部**横向分页 slide**（按屏幕尺寸每页 6–15 个图标，左右滑动切换）、旧 Dashboard 风格的页码圆点 + 左右箭头、底部等宽状态栏、左下角 `+` 按钮（重新扫描应用）
-- **交互**：`⌥ Space` 显示/隐藏，`←→` 翻页（搜索框为空时）、`↑↓` 跨页选择，`⏎` 打开，`Esc` 关闭，点空白处关闭
+- **液态玻璃**：macOS 26+ 上搜索框、底部状态栏、`+` 按钮使用 SwiftUI `.glassEffect`（`.regular.interactive()`、淡 Aqua 蓝 tint），各自独立 `GlassEffectContainer` 产生折射/融合；**分页区内的 app 平时完全透明、无边框，鼠标悬浮到单个 app 上才浮出液态玻璃**——只给 hover 的那一个格子加 `.glassEffect`，避免 macOS 26 窗口级合成层让整片内容绕过 `ScrollView` 裁剪浮到搜索框上方。旧系统回退到 `.regularMaterial`，不破坏 `.macOS(.v14)` 部署目标
+- **布局**：顶部内凹玻璃搜索框、中部**横向分页 slide**（固定 6×4 = 24 个/页，6×4 槽位铺满屏幕，app 格子与图标占槽位 60%、留白更舒展，左右滑动切换）、旧 Dashboard 风格的页码圆点 + 左右箭头、底部等宽状态栏、左下角 `+` 按钮（重新扫描应用）
+- **交互**：`⌥ Space` 显示/隐藏，`←→` 翻页（搜索框为空时）、`↑↓` 跨页选择，`⏎` 打开，`Esc` 关闭；点击 app 之外的任意空白处（含分页区内的空白）即关闭，还原旧版 Dashboard 的点击退出手感
+- **过渡动画**：展开时窗口淡入 + 内容从 1.06 缩到 1.0，关闭时反向淡出放大（0.18–0.22s），用 `animationToken` 防止快速反复切换时旧回调打乱状态
 - **搜索**：应用名（中英文）、全拼、拼音首字母，按匹配度排序。例如 `wx` → 微信，`wyy` → 网易云音乐，`vsc` → VS Code
 
 ## Run

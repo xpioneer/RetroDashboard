@@ -27,6 +27,8 @@ final class DashboardController {
     private var dashboardWindow: DashboardPanel?
     private var keyMonitor: Any?
     private var previousApp: NSRunningApplication?
+    /// 淡入淡出动画的序列号，用来忽略被打断的旧动画回调
+    private var animationToken = 0
 
     var isVisible: Bool { dashboardWindow?.isVisible ?? false }
 
@@ -49,15 +51,30 @@ final class DashboardController {
         guard let window = dashboardWindow, window.isVisible else { return }
 
         stopKeyMonitor()
-        window.orderOut(nil)
-        // 恢复菜单栏和 Dock
-        NSApp.presentationOptions = []
-        state.reset()
+        animationToken += 1
+        let token = animationToken
 
-        if restoreFocus {
-            previousApp?.activate()
+        // 反向动画：正常大小 → 略放大 + 淡出，结束后再真正隐藏并恢复系统 UI
+        state.isPresented = false
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            window.animator().alphaValue = 0
+        }) {
+            Task { @MainActor [weak self] in
+                guard let self, token == self.animationToken else { return }
+                window.orderOut(nil)
+                window.alphaValue = 1
+                // 恢复菜单栏和 Dock
+                NSApp.presentationOptions = []
+                self.state.reset()
+
+                if restoreFocus {
+                    self.previousApp?.activate()
+                }
+                self.previousApp = nil
+            }
         }
-        previousApp = nil
     }
 
     func showDashboard() {
@@ -65,6 +82,8 @@ final class DashboardController {
 
         let window = dashboardWindow ?? makeWindow(screen: screen)
         dashboardWindow = window
+        animationToken += 1
+        let token = animationToken
 
         // 记录切换前的前台 App，关闭时还回去
         if let front = NSWorkspace.shared.frontmostApplication,
@@ -72,6 +91,9 @@ final class DashboardController {
             previousApp = front
         }
 
+        // 先以透明 + 放大状态出现，下一帧再过渡到正常大小并淡入
+        state.isPresented = false
+        window.alphaValue = 0
         window.setFrame(screen.frame, display: true)
         // 隐藏系统菜单栏与 Dock，让面板真正覆盖整个屏幕（旧款 macOS Dashboard 的效果）
         NSApp.presentationOptions = [.hideMenuBar, .hideDock]
@@ -83,6 +105,21 @@ final class DashboardController {
 
         // 关键：通知搜索框重新成为第一响应者（不能只靠 onAppear）
         NotificationCenter.default.post(name: .dashboardDidShow, object: nil)
+
+        DispatchQueue.main.async {
+            guard token == self.animationToken else { return }
+            self.state.isPresented = true
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                window.animator().alphaValue = 1
+            }) {
+                Task { @MainActor [weak self] in
+                    guard let self, token == self.animationToken else { return }
+                    window.alphaValue = 1
+                }
+            }
+        }
     }
 
     /// 诊断：打印键盘焦点链路的真实状态

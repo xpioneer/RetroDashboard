@@ -81,28 +81,24 @@ extension View {
         }
     }
 
-    /// 滚动区内的格子材质：严格留在 ScrollView 的裁剪区域内。
-    /// macOS 26 的 .glassEffect 走窗口级合成，会绕过 ScrollView 裁剪浮到搜索框上，
-    /// 所以格子改用 SwiftUI Material（普通 NSVisualEffectView），搜索框等固定控件才用 Liquid Glass。
+    /// 平时完全透明、无边框；只有悬浮时才浮出液态玻璃。
+    /// 关键：视图结构始终不变，用 Glass.identity 关闭效果而不是用 if 分支增删视图，
+    /// 否则每次 hover 都会重建 AppKit 玻璃层 / tracking area，导致 hover 时灵时不灵。
     @ViewBuilder
     func dashboardTileGlass(
         cornerRadius: CGFloat,
-        selected: Bool = false,
+        active: Bool,
         tint: Color? = nil
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        self.background(shape.fill(.regularMaterial))
-            .overlay {
-                if let tint, selected {
-                    shape.fill(tint.opacity(0.18))
-                }
-            }
-            .overlay(
-                shape.strokeBorder(
-                    .white.opacity(selected ? 0.38 : 0.14),
-                    lineWidth: 1
-                )
-            )
+        if #available(macOS 26.0, *) {
+            let style: Glass = active ? liquidGlassStyle(interactive: true, tint: tint) : .identity
+            self.glassEffect(style, in: shape)
+                .overlay(shape.strokeBorder(.white.opacity(active ? 0.28 : 0), lineWidth: 1))
+        } else {
+            self.background(shape.fill(.regularMaterial).opacity(active ? 1 : 0))
+                .overlay(shape.strokeBorder(.white.opacity(active ? 0.28 : 0), lineWidth: 1))
+        }
     }
 
     /// macOS 26 的 GlassEffectContainer：让相邻玻璃元素产生光学折射/融合
@@ -152,26 +148,26 @@ struct DashboardMainView: View {
                 //    与分页区分开，避免滚动内容被拉进同一合成层而叠到搜索框上
                 VStack(spacing: 0) {
                     searchBar
-                        .padding(.top, max(48, geo.size.height * 0.09))
+                        .padding(.top, topSpacing(for: geo.size.height))
                         .dashboardGlassContainer()
                         .zIndex(2)
 
-                    Spacer(minLength: 24)
+                    Spacer(minLength: 12)
 
                     pagedSlides(geo: geo, metrics: metrics)
                         .zIndex(1)
 
-                    Spacer(minLength: 16)
+                    Spacer(minLength: 12)
 
                     pageIndicator(pageCount: state.pageCount)
                         .zIndex(2)
 
-                    Spacer(minLength: 16)
+                    Spacer(minLength: 12)
 
-                    bottomBar
-                        .padding(.bottom, 34)
-                        .dashboardGlassContainer()
-                        .zIndex(2)
+                    // bottomBar(width: metrics.gridWidth)
+                    //     .padding(.bottom, 20)
+                    //     .dashboardGlassContainer()
+                    //     .zIndex(2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onAppear { state.pageSize = metrics.pageSize }
@@ -192,6 +188,9 @@ struct DashboardMainView: View {
                 .zIndex(3)
             }
         }
+        // 展开：略放大 → 正常大小；收起：正常大小 → 略放大（配合窗口 alpha 淡入淡出）
+        .scaleEffect(state.isPresented ? 1.0 : 1.06)
+        .animation(.easeOut(duration: 0.20), value: state.isPresented)
         .preferredColorScheme(.dark)
         .onAppear { state.loadIfNeeded() }
     }
@@ -241,6 +240,12 @@ struct DashboardMainView: View {
 
     // MARK: 搜索框：Liquid Glass
 
+    /// 顶部留白：按屏高百分比缩放 + 固定 20pt，保证大屏不会贴顶、小屏不会过空
+    /// body 与 slideMetrics 共用，避免搜索框下移后网格高度算错
+    private func topSpacing(for height: CGFloat) -> CGFloat {
+        max(24, height * 0.04) + 20
+    }
+
     private var searchBar: some View {
         HStack(spacing: 14) {
             Image(systemName: "magnifyingglass")
@@ -271,20 +276,47 @@ struct DashboardMainView: View {
 
     private struct SlideMetrics {
         let columns: Int
+        let rows: Int
         let pageSize: Int
+        let slotWidth: CGFloat      // 单个槽位，6×4 槽位铺满整个网格区域
+        let slotHeight: CGFloat
+        let tileWidth: CGFloat      // 实际 app 格子，占槽位的 60%（缩小 40%）
+        let tileHeight: CGFloat
+        let gridWidth: CGFloat
         let slideHeight: CGFloat
+        let iconSize: CGFloat
     }
 
+    /// 固定 6×4 槽位铺满屏幕，app 格子与图标缩到 60%，留白更接近旧 Dashboard
     private func slideMetrics(for size: CGSize) -> SlideMetrics {
-        let tileW: CGFloat = 140
-        let tileH: CGFloat = 138
-        let gap: CGFloat = 24
-        let maxWidth = min(size.width - 120, 1220)
-        let columns = max(3, min(5, Int((maxWidth + gap) / (tileW + gap))))
-        let availableHeight = max(240, size.height - 380)
-        let rows = max(2, min(3, Int((availableHeight + gap) / (tileH + gap))))
-        let height = CGFloat(rows) * tileH + CGFloat(rows - 1) * gap + 24
-        return SlideMetrics(columns: columns, pageSize: columns * rows, slideHeight: height)
+        let columns = 7
+        let rows = 4
+        let tileScale: CGFloat = 0.8
+        let sideMargin: CGFloat = 20
+        let gridWidth = max(320, size.width - sideMargin * 2)
+
+        let topInset = topSpacing(for: size.height) + 60   // 搜索框顶部留白 + 搜索框高度
+        let bottomInset: CGFloat = 36 + 36 + 20 + 52        // 圆点 + 底栏 + 底部留白 + 三个 Spacer
+        let slideHeight = max(280, size.height - topInset - bottomInset)
+
+        let slotWidth = gridWidth / CGFloat(columns)
+        let slotHeight = slideHeight / CGFloat(rows)
+        let tileWidth = slotWidth * tileScale
+        let tileHeight = tileWidth //old: slotHeight * tileScale
+        let iconSize = max(48, min(tileHeight - 34, tileWidth * 0.66))
+
+        return SlideMetrics(
+            columns: columns,
+            rows: rows,
+            pageSize: columns * rows,
+            slotWidth: slotWidth,
+            slotHeight: slotHeight,
+            tileWidth: tileWidth,
+            tileHeight: tileHeight,
+            gridWidth: gridWidth,
+            slideHeight: slideHeight,
+            iconSize: iconSize
+        )
     }
 
     private func pagedSlides(geo: GeometryProxy, metrics: SlideMetrics) -> some View {
@@ -300,12 +332,16 @@ struct DashboardMainView: View {
             if pages.isEmpty {
                 emptyState
                     .frame(width: geo.size.width, height: metrics.slideHeight)
+                    .contentShape(Rectangle())
+                    .onTapGesture { DashboardController.shared.closeDashboard() }
             } else {
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
                         ForEach(Array(pages.enumerated()), id: \.offset) { pageIndex, items in
+                            // alignment: .top = 每页内容顶部对齐（flex-start），
+                            // 最后一页不足整页时从第一行开始排，而不是垂直居中
                             slideView(items: items, metrics: metrics)
-                                .frame(width: geo.size.width, height: metrics.slideHeight)
+                                .frame(width: geo.size.width, height: metrics.slideHeight, alignment: .top)
                                 .id(pageIndex)
                         }
                     }
@@ -319,6 +355,10 @@ struct DashboardMainView: View {
                 .scrollIndicators(.hidden)
                 .frame(width: geo.size.width, height: metrics.slideHeight)
                 .clipShape(Rectangle())
+                // 点击分页区里 app 之外的空白处退出（旧版 Dashboard 的行为）；
+                // app 格子与圆点/箭头按钮有自己的手势，优先级更高，不会误关
+                .contentShape(Rectangle())
+                .onTapGesture { DashboardController.shared.closeDashboard() }
                 .onChange(of: state.currentPage) { _, page in
                     let first = page * pageSize
                     if first < results.count, state.selectedIndex / pageSize != page {
@@ -334,17 +374,25 @@ struct DashboardMainView: View {
         metrics: SlideMetrics
     ) -> some View {
         LazyVGrid(
-            columns: Array(repeating: GridItem(.fixed(140), spacing: 24), count: metrics.columns),
-            spacing: 24
+            columns: Array(
+                repeating: GridItem(.fixed(metrics.slotWidth), spacing: 0),
+                count: metrics.columns
+            ),
+            spacing: 0
         ) {
             ForEach(items, id: \.app.id) { item in
                 AppTile(
                     app: item.app,
                     ink: ink,
                     aqua: aqua,
+                    tileSize: CGSize(width: metrics.tileWidth, height: metrics.tileHeight),
+                    iconSize: metrics.iconSize,
                     isSelected: item.index == state.selectedIndex,
                     isHovered: hoveredID == item.app.id
                 )
+                // 固定尺寸的 hover 命中区：不随内部 scaleEffect / 玻璃层变化，避免时灵时不灵
+                .frame(width: metrics.tileWidth, height: metrics.tileHeight)
+                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .onHover { inside in
                     if inside {
                         hoveredID = item.app.id
@@ -353,6 +401,7 @@ struct DashboardMainView: View {
                     }
                 }
                 .onTapGesture { state.launch(item.app) }
+                .frame(width: metrics.slotWidth, height: metrics.slotHeight)
             }
         }
     }
@@ -361,26 +410,26 @@ struct DashboardMainView: View {
     private func pageIndicator(pageCount: Int) -> some View {
         Group {
             if !state.results.isEmpty {
-                HStack(spacing: 12) {
+                HStack(spacing: 16) {
                     Button { state.movePage(by: -1) } label: {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(ink.opacity(state.currentPage > 0 ? 0.7 : 0.2))
-                            .frame(width: 26, height: 26)
+                            .frame(width: 34, height: 34)
                     }
                     .buttonStyle(.plain)
                     .disabled(state.currentPage <= 0)
 
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         ForEach(0..<pageCount, id: \.self) { page in
                             Button { state.currentPage = page } label: {
                                 Circle()
                                     .fill(page == state.currentPage ? ink : ink.opacity(0.28))
                                     .frame(
-                                        width: page == state.currentPage ? 8 : 6,
-                                        height: page == state.currentPage ? 8 : 6
+                                        width: page == state.currentPage ? 10 : 7.5,
+                                        height: page == state.currentPage ? 10 : 7.5
                                     )
-                                    .frame(width: 16, height: 20)
+                                    .frame(width: 20, height: 26)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -390,19 +439,19 @@ struct DashboardMainView: View {
 
                     Button { state.movePage(by: 1) } label: {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(ink.opacity(state.currentPage < pageCount - 1 ? 0.7 : 0.2))
-                            .frame(width: 26, height: 26)
+                            .frame(width: 34, height: 34)
                     }
                     .buttonStyle(.plain)
                     .disabled(state.currentPage >= pageCount - 1)
 
                     Text("\(min(state.currentPage + 1, pageCount)) / \(pageCount)")
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(ink.opacity(0.42))
-                        .frame(minWidth: 42, alignment: .leading)
+                        .frame(minWidth: 48, alignment: .leading)
                 }
-                .frame(height: 28)
+                .frame(height: 36)
             }
         }
     }
@@ -421,7 +470,7 @@ struct DashboardMainView: View {
 
     // MARK: 底部状态栏：Liquid Glass
 
-    private var bottomBar: some View {
+    private func bottomBar(width: CGFloat) -> some View {
         HStack(spacing: 18) {
             Text("⌥ SPACE")
                 .foregroundStyle(aqua.opacity(0.65))
@@ -446,7 +495,7 @@ struct DashboardMainView: View {
         }
         .font(.system(size: 11, weight: .medium, design: .monospaced))
         .padding(.horizontal, 22)
-        .frame(width: 1220, height: 36)
+        .frame(width: width, height: 36)
         .dashboardGlass(cornerRadius: 14)
     }
 
@@ -478,15 +527,17 @@ struct AppTile: View {
     let app: AppItem
     let ink: Color
     let aqua: Color
+    let tileSize: CGSize
+    let iconSize: CGFloat
     let isSelected: Bool
     let isHovered: Bool
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             Image(nsImage: app.icon)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 88, height: 88)
+                .frame(width: iconSize, height: iconSize)
                 .shadow(color: .black.opacity(0.35), radius: 8, y: 5)
 
             Text(app.name)
@@ -496,13 +547,13 @@ struct AppTile: View {
                 .truncationMode(.middle)
                 .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
         }
-        .frame(width: 140, height: 138)
+        .frame(width: tileSize.width, height: tileSize.height)
         .dashboardTileGlass(
-            cornerRadius: 18,
-            selected: isSelected,
-            tint: aqua
+            cornerRadius: 20,
+            active: isHovered,
+            tint: aqua.opacity(0.18)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .scaleEffect(isHovered ? 1.04 : 1.0)
         .animation(.easeOut(duration: 0.14), value: isHovered)
     }

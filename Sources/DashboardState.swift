@@ -149,6 +149,8 @@ final class DashboardState: ObservableObject {
     @Published var pageSize: Int = 15
     /// 当前 slide 页码（0 起），与横向分页滚动双向绑定
     @Published var currentPage: Int = 0
+    /// 面板动画状态：false = 放大且待淡入，true = 正常大小
+    @Published var isPresented: Bool = false
 
     private var didLoad = false
 
