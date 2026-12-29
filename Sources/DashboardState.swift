@@ -134,7 +134,10 @@ final class DashboardState: ObservableObject {
 
     @Published var searchText: String = "" {
         didSet {
-            if searchText != oldValue { selectedIndex = 0 }
+            if searchText != oldValue {
+                selectedIndex = 0
+                currentPage = 0
+            }
         }
     }
 
@@ -142,7 +145,16 @@ final class DashboardState: ObservableObject {
     @Published private(set) var isLoading = false
     @Published var selectedIndex: Int = 0
 
+    /// 每页可容纳的 app 数量，由视图按屏幕尺寸同步
+    @Published var pageSize: Int = 15
+    /// 当前 slide 页码（0 起），与横向分页滚动双向绑定
+    @Published var currentPage: Int = 0
+
     private var didLoad = false
+
+    var pageCount: Int {
+        max(1, (results.count + pageSize - 1) / pageSize)
+    }
 
     var results: [AppItem] {
         let query = searchText
@@ -210,6 +222,7 @@ final class DashboardState: ObservableObject {
     func reset() {
         searchText = ""
         selectedIndex = 0
+        currentPage = 0
     }
 
     func moveSelection(by delta: Int) {
@@ -224,6 +237,14 @@ final class DashboardState: ObservableObject {
         } else {
             selectedIndex = next
         }
+        currentPage = selectedIndex / max(1, pageSize)
+    }
+
+    /// 左右翻一页（← →）
+    func movePage(by delta: Int) {
+        let next = min(max(0, currentPage + delta), pageCount - 1)
+        guard next != currentPage else { return }
+        currentPage = next
     }
 
     func launchSelected() {

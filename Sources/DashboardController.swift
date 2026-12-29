@@ -97,6 +97,7 @@ final class DashboardController {
         print("[DIAG] panel.isKeyWindow=\(window.isKeyWindow) canBecomeKey=\(window.canBecomeKey)")
         print("[DIAG] firstResponder=\(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil")")
         print("[DIAG] apps=\(state.apps.count) text='\(state.searchText)'")
+        print("[DIAG] pageSize=\(state.pageSize) pageCount=\(state.pageCount) currentPage=\(state.currentPage)")
 
         let field = findSearchField(in: window.contentView)
         print("[DIAG] NSTextField in hierarchy = \(field != nil)")
@@ -213,6 +214,10 @@ final class DashboardController {
         case 53:  // esc：中文输入法正在组词时不抢，先让输入法取消候选
             if isComposingText() { return false }
             closeDashboard()
+            return true
+        case 123, 124:  // ← →：搜索框为空时翻页；有内容时留给输入框移动光标
+            guard state.searchText.isEmpty else { return false }
+            state.movePage(by: event.keyCode == 124 ? 1 : -1)
             return true
         case 125:  // ↓
             state.moveSelection(by: 1)

@@ -128,6 +128,7 @@ struct DashboardMainView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let metrics = slideMetrics(for: geo.size)
             ZStack {
                 // ① 全屏毛玻璃底（模糊桌面，不铺实心底色）
                 GlassView()
@@ -148,19 +149,24 @@ struct DashboardMainView: View {
                     .onTapGesture { DashboardController.shared.closeDashboard() }
 
                 // ④ 主布局：搜索框 / 底栏各自独立成 Liquid Glass 容器，
-                //    与滚动区分开，避免滚动内容被拉进同一合成层而叠到搜索框上
+                //    与分页区分开，避免滚动内容被拉进同一合成层而叠到搜索框上
                 VStack(spacing: 0) {
                     searchBar
-                        .padding(.top, max(56, geo.size.height * 0.10))
+                        .padding(.top, max(48, geo.size.height * 0.09))
                         .dashboardGlassContainer()
                         .zIndex(2)
 
-                    Spacer(minLength: 30)
+                    Spacer(minLength: 24)
 
-                    resultGrid(maxHeight: max(240, geo.size.height - 340))
+                    pagedSlides(geo: geo, metrics: metrics)
                         .zIndex(1)
 
-                    Spacer(minLength: 30)
+                    Spacer(minLength: 16)
+
+                    pageIndicator(pageCount: state.pageCount)
+                        .zIndex(2)
+
+                    Spacer(minLength: 16)
 
                     bottomBar
                         .padding(.bottom, 34)
@@ -168,6 +174,8 @@ struct DashboardMainView: View {
                         .zIndex(2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear { state.pageSize = metrics.pageSize }
+                .onChange(of: metrics.pageSize) { _, _ in state.pageSize = metrics.pageSize }
 
                 // ⑤ 左下角 "+"（重新扫描应用）
                 VStack {
@@ -259,52 +267,142 @@ struct DashboardMainView: View {
         .shadow(color: .black.opacity(0.25), radius: 20, y: 10)
     }
 
-    // MARK: Widget 网格：每格都是 Liquid Glass
+    // MARK: 分页 slide（旧版 macOS Dashboard 的横向翻页）
 
-    private func resultGrid(maxHeight: CGFloat) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                let results = state.results
+    private struct SlideMetrics {
+        let columns: Int
+        let pageSize: Int
+        let slideHeight: CGFloat
+    }
 
-                if results.isEmpty {
-                    emptyState
-                } else {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 140), spacing: 24)],
-                        spacing: 24
-                    ) {
-                        ForEach(Array(results.enumerated()), id: \.element.id) { index, app in
-                            AppTile(
-                                app: app,
-                                ink: ink,
-                                aqua: aqua,
-                                isSelected: index == state.selectedIndex,
-                                isHovered: hoveredID == app.id
-                            )
-                            .id(app.id)
-                            .onHover { inside in
-                                if inside {
-                                    hoveredID = app.id
-                                } else if hoveredID == app.id {
-                                    hoveredID = nil
-                                }
-                            }
-                            .onTapGesture { state.launch(app) }
+    private func slideMetrics(for size: CGSize) -> SlideMetrics {
+        let tileW: CGFloat = 140
+        let tileH: CGFloat = 138
+        let gap: CGFloat = 24
+        let maxWidth = min(size.width - 120, 1220)
+        let columns = max(3, min(5, Int((maxWidth + gap) / (tileW + gap))))
+        let availableHeight = max(240, size.height - 380)
+        let rows = max(2, min(3, Int((availableHeight + gap) / (tileH + gap))))
+        let height = CGFloat(rows) * tileH + CGFloat(rows - 1) * gap + 24
+        return SlideMetrics(columns: columns, pageSize: columns * rows, slideHeight: height)
+    }
+
+    private func pagedSlides(geo: GeometryProxy, metrics: SlideMetrics) -> some View {
+        let results = state.results
+        let pageSize = metrics.pageSize
+        let pages: [[(index: Int, app: AppItem)]] = stride(
+            from: 0, to: results.count, by: pageSize
+        ).map { start in
+            (start..<min(start + pageSize, results.count)).map { (index: $0, app: results[$0]) }
+        }
+
+        return Group {
+            if pages.isEmpty {
+                emptyState
+                    .frame(width: geo.size.width, height: metrics.slideHeight)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(pages.enumerated()), id: \.offset) { pageIndex, items in
+                            slideView(items: items, metrics: metrics)
+                                .frame(width: geo.size.width, height: metrics.slideHeight)
+                                .id(pageIndex)
                         }
                     }
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 12)
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: Binding(
+                    get: { Optional(state.currentPage) },
+                    set: { state.currentPage = $0 ?? 0 }
+                ))
+                .scrollIndicators(.hidden)
+                .frame(width: geo.size.width, height: metrics.slideHeight)
+                .clipShape(Rectangle())
+                .onChange(of: state.currentPage) { _, page in
+                    let first = page * pageSize
+                    if first < results.count, state.selectedIndex / pageSize != page {
+                        state.selectedIndex = first
+                    }
                 }
             }
-            .scrollIndicators(.hidden)
-            .frame(maxWidth: 1220, maxHeight: maxHeight)
-            .clipShape(Rectangle())
-            .onChange(of: state.selectedIndex) { _, _ in
-                let results = state.results
-                guard results.indices.contains(state.selectedIndex) else { return }
-                withAnimation(.easeOut(duration: 0.15)) {
-                    proxy.scrollTo(results[state.selectedIndex].id, anchor: .center)
+        }
+    }
+
+    private func slideView(
+        items: [(index: Int, app: AppItem)],
+        metrics: SlideMetrics
+    ) -> some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.fixed(140), spacing: 24), count: metrics.columns),
+            spacing: 24
+        ) {
+            ForEach(items, id: \.app.id) { item in
+                AppTile(
+                    app: item.app,
+                    ink: ink,
+                    aqua: aqua,
+                    isSelected: item.index == state.selectedIndex,
+                    isHovered: hoveredID == item.app.id
+                )
+                .onHover { inside in
+                    if inside {
+                        hoveredID = item.app.id
+                    } else if hoveredID == item.app.id {
+                        hoveredID = nil
+                    }
                 }
+                .onTapGesture { state.launch(item.app) }
+            }
+        }
+    }
+
+    /// 旧版 Dashboard 的页码圆点 + 左右箭头
+    private func pageIndicator(pageCount: Int) -> some View {
+        Group {
+            if !state.results.isEmpty {
+                HStack(spacing: 12) {
+                    Button { state.movePage(by: -1) } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(ink.opacity(state.currentPage > 0 ? 0.7 : 0.2))
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.currentPage <= 0)
+
+                    HStack(spacing: 4) {
+                        ForEach(0..<pageCount, id: \.self) { page in
+                            Button { state.currentPage = page } label: {
+                                Circle()
+                                    .fill(page == state.currentPage ? ink : ink.opacity(0.28))
+                                    .frame(
+                                        width: page == state.currentPage ? 8 : 6,
+                                        height: page == state.currentPage ? 8 : 6
+                                    )
+                                    .frame(width: 16, height: 20)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("第 \(page + 1) 页")
+                        }
+                    }
+
+                    Button { state.movePage(by: 1) } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(ink.opacity(state.currentPage < pageCount - 1 ? 0.7 : 0.2))
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.currentPage >= pageCount - 1)
+
+                    Text("\(min(state.currentPage + 1, pageCount)) / \(pageCount)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(ink.opacity(0.42))
+                        .frame(minWidth: 42, alignment: .leading)
+                }
+                .frame(height: 28)
             }
         }
     }
@@ -337,6 +435,8 @@ struct DashboardMainView: View {
 
             Spacer()
 
+            Text("←→ SLIDE")
+                .foregroundStyle(ink.opacity(0.40))
             Text("↑↓ SELECT")
                 .foregroundStyle(ink.opacity(0.40))
             Text("⏎ OPEN")
