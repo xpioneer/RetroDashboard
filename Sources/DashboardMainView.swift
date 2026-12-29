@@ -81,6 +81,30 @@ extension View {
         }
     }
 
+    /// 滚动区内的格子材质：严格留在 ScrollView 的裁剪区域内。
+    /// macOS 26 的 .glassEffect 走窗口级合成，会绕过 ScrollView 裁剪浮到搜索框上，
+    /// 所以格子改用 SwiftUI Material（普通 NSVisualEffectView），搜索框等固定控件才用 Liquid Glass。
+    @ViewBuilder
+    func dashboardTileGlass(
+        cornerRadius: CGFloat,
+        selected: Bool = false,
+        tint: Color? = nil
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        self.background(shape.fill(.regularMaterial))
+            .overlay {
+                if let tint, selected {
+                    shape.fill(tint.opacity(0.18))
+                }
+            }
+            .overlay(
+                shape.strokeBorder(
+                    .white.opacity(selected ? 0.38 : 0.14),
+                    lineWidth: 1
+                )
+            )
+    }
+
     /// macOS 26 的 GlassEffectContainer：让相邻玻璃元素产生光学折射/融合
     @ViewBuilder
     func dashboardGlassContainer(spacing: CGFloat = 16) -> some View {
@@ -123,22 +147,27 @@ struct DashboardMainView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { DashboardController.shared.closeDashboard() }
 
-                // ④ 液态玻璃控件容器：相邻玻璃会相互折射、融合
+                // ④ 主布局：搜索框 / 底栏各自独立成 Liquid Glass 容器，
+                //    与滚动区分开，避免滚动内容被拉进同一合成层而叠到搜索框上
                 VStack(spacing: 0) {
                     searchBar
                         .padding(.top, max(56, geo.size.height * 0.10))
+                        .dashboardGlassContainer()
+                        .zIndex(2)
 
                     Spacer(minLength: 30)
 
                     resultGrid(maxHeight: max(240, geo.size.height - 340))
+                        .zIndex(1)
 
                     Spacer(minLength: 30)
 
                     bottomBar
                         .padding(.bottom, 34)
+                        .dashboardGlassContainer()
+                        .zIndex(2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .dashboardGlassContainer()
 
                 // ⑤ 左下角 "+"（重新扫描应用）
                 VStack {
@@ -152,6 +181,7 @@ struct DashboardMainView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .dashboardGlassContainer()
+                .zIndex(3)
             }
         }
         .preferredColorScheme(.dark)
@@ -268,6 +298,7 @@ struct DashboardMainView: View {
             }
             .scrollIndicators(.hidden)
             .frame(maxWidth: 1220, maxHeight: maxHeight)
+            .clipShape(Rectangle())
             .onChange(of: state.selectedIndex) { _, _ in
                 let results = state.results
                 guard results.indices.contains(state.selectedIndex) else { return }
@@ -366,11 +397,10 @@ struct AppTile: View {
                 .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
         }
         .frame(width: 140, height: 138)
-        .dashboardGlass(
+        .dashboardTileGlass(
             cornerRadius: 18,
-            interactive: isSelected || isHovered,
-            tint: isSelected ? aqua.opacity(0.35) : nil,
-            selected: isSelected
+            selected: isSelected,
+            tint: aqua
         )
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .scaleEffect(isHovered ? 1.04 : 1.0)

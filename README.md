@@ -4,7 +4,7 @@ macOS 全屏复古 Dashboard（旧款 macOS Dashboard 风格），Swift + AppKit
 
 - **真全屏**：打开面板时隐藏系统顶部菜单栏和 Dock（`NSApp.presentationOptions = [.hideMenuBar, .hideDock]`），窗口层级 25 高于原菜单栏(24)/Dock(20)，桌面图标和窗口都被毛玻璃盖住；关闭时自动恢复
 - **背景**：`NSVisualEffectView(.hudWindow, .behindWindow)` 真毛玻璃，会模糊桌面和后面的窗口；不铺实心底色
-- **液态玻璃**：macOS 26+ 上搜索框、每个 widget 格子、底部状态栏、`+` 按钮全部使用 SwiftUI `.glassEffect`（`.regular.interactive()`、淡 Aqua 蓝 tint），并由 `GlassEffectContainer` 让相邻玻璃产生折射/融合；旧系统自动回退到普通玻璃，不破坏 `.macOS(.v14)` 部署目标
+- **液态玻璃**：macOS 26+ 上搜索框、底部状态栏、`+` 按钮使用 SwiftUI `.glassEffect`（`.regular.interactive()`、淡 Aqua 蓝 tint），各自独立 `GlassEffectContainer` 产生折射/融合；**滚动区内的 widget 格子用 `.regularMaterial`**——macOS 26 的 `.glassEffect` 走窗口级合成，会绕过 `ScrollView` 裁剪浮到搜索框上方，固定控件才用真液态玻璃。旧系统自动回退到普通玻璃，不破坏 `.macOS(.v14)` 部署目标
 - **布局**：顶部内凹玻璃搜索框、中部大图标 widget 网格、底部等宽状态栏、左下角 `+` 按钮（重新扫描应用）
 - **交互**：`⌥ Space` 显示/隐藏，`↑↓` 选择，`⏎` 打开，`Esc` 关闭，点空白处关闭
 - **搜索**：应用名（中英文）、全拼、拼音首字母，按匹配度排序。例如 `wx` → 微信，`wyy` → 网易云音乐，`vsc` → VS Code
