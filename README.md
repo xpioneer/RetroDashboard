@@ -3,8 +3,9 @@
 macOS 全屏复古 Dashboard（旧款 macOS Dashboard 风格），Swift + AppKit/SwiftUI，不需要 Xcode。
 
 - **真全屏**：打开面板时隐藏系统顶部菜单栏和 Dock（`NSApp.presentationOptions = [.hideMenuBar, .hideDock]`），窗口层级 25 高于原菜单栏(24)/Dock(20)，桌面图标和窗口都被毛玻璃盖住；关闭时自动恢复
-- **背景**：`NSVisualEffectView(.hudWindow, .behindWindow)` 真毛玻璃，会模糊桌面和后面的窗口；不铺实心底色
+- **全屏背景液态玻璃**：窗口层叠三层原生视图——底层 `NSVisualEffectView(.hudWindow, .behindWindow)` 模糊桌面与后方窗口，中层 macOS 26 的 `NSGlassEffectView(.clear, cornerRadius: 0, 淡 Aqua tint)` 折射这层模糊结果，顶层 `NSHostingView` 保持 UI 清晰。`NSGlassEffectView` 没有 `behindWindow` API，只能取样同窗口内后方视图，所以必须这样分层；遮盖层不透明度由 `backdropOpacity = 0.40` 控制，半透明可透出后方窗口/桌面（类似通知中心）；设 `RETRO_DASHBOARD_LIQUID_BG=0` 可退回纯毛玻璃对比
 - **液态玻璃**：macOS 26+ 上搜索框、底部状态栏、`+` 按钮使用 SwiftUI `.glassEffect`（`.regular.interactive()`、淡 Aqua 蓝 tint），各自独立 `GlassEffectContainer` 产生折射/融合；**分页区内的 app 平时完全透明、无边框，鼠标悬浮到单个 app 上才浮出液态玻璃**——只给 hover 的那一个格子加 `.glassEffect`，避免 macOS 26 窗口级合成层让整片内容绕过 `ScrollView` 裁剪浮到搜索框上方。旧系统回退到 `.regularMaterial`，不破坏 `.macOS(.v14)` 部署目标
+- **等比缩放**：以 1512×982（14" MacBook Pro 默认逻辑分辨率）为 1.0 基准，`uiScale(for:)` 按屏幕宽高取较小比值（限幅 0.85–2.2），搜索框尺寸、输入字号、app 名称、翻页指示器与 `+` 按钮同步放大，上下留白也联动，避免大屏上控件显小
 - **布局**：顶部内凹玻璃搜索框、中部**横向分页 slide**（固定 6×4 = 24 个/页，6×4 槽位铺满屏幕，app 格子与图标占槽位 60%、留白更舒展，左右滑动切换）、旧 Dashboard 风格的页码圆点 + 左右箭头、底部等宽状态栏、左下角 `+` 按钮（重新扫描应用）
 - **交互**：`⌥ Space` 显示/隐藏，`←→` 翻页（搜索框为空时）、`↑↓` 跨页选择，`⏎` 打开，`Esc` 关闭；点击 app 之外的任意空白处（含分页区内的空白）即关闭，还原旧版 Dashboard 的点击退出手感
 - **过渡动画**：展开时窗口淡入 + 内容从 1.06 缩到 1.0，关闭时反向淡出放大（0.18–0.22s），用 `animationToken` 防止快速反复切换时旧回调打乱状态

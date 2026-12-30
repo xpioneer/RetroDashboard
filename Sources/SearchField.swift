@@ -8,6 +8,7 @@ struct SearchField: NSViewRepresentable {
 
     @Binding var text: String
     var placeholder: String
+    var fontSize: CGFloat = 21
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text)
@@ -19,7 +20,7 @@ struct SearchField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 21, weight: .regular)
+        field.font = .systemFont(ofSize: fontSize, weight: .regular)
         field.textColor = .white
         field.lineBreakMode = .byTruncatingTail
         field.maximumNumberOfLines = 1
@@ -30,7 +31,7 @@ struct SearchField: NSViewRepresentable {
             string: placeholder,
             attributes: [
                 .foregroundColor: NSColor.white.withAlphaComponent(0.35),
-                .font: NSFont.systemFont(ofSize: 21, weight: .regular),
+                .font: NSFont.systemFont(ofSize: fontSize, weight: .regular),
             ]
         )
 
@@ -43,6 +44,17 @@ struct SearchField: NSViewRepresentable {
         context.coordinator.text = $text
         if nsView.stringValue != text {
             nsView.stringValue = text
+        }
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .regular)
+        if nsView.font?.pointSize != fontSize {
+            nsView.font = font
+            nsView.placeholderAttributedString = NSAttributedString(
+                string: placeholder,
+                attributes: [
+                    .foregroundColor: NSColor.white.withAlphaComponent(0.35),
+                    .font: font,
+                ]
+            )
         }
     }
 

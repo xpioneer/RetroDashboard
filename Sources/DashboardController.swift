@@ -209,13 +209,52 @@ final class DashboardController {
             .fullScreenAuxiliary,
         ]
 
+        // 三层原生视图叠加，让全屏遮盖层本身也呈现 Liquid Glass：
+        // ① 底层 NSVisualEffectView(.behindWindow)：真正模糊桌面与后方窗口
+        // ② 中层 NSGlassEffectView（macOS 26+）：折射上面这层模糊结果，产生液态玻璃光感
+        // ③ 顶层 NSHostingView：承载搜索框/图标/文字，透明背景，不受玻璃透镜影响
+        // NSGlassEffectView 无 behindWindow API，只能取样同窗口内后方的内容，故必须这样分层。
+        let container = NSView(frame: screen.frame)
+        container.autoresizingMask = [.width, .height]
+
+        // 遮盖层不透明度：越小越透，能看清 Dashboard 后面的窗口/桌面
+        // 苹果通知中心的做法就是「低不透明度模糊底 + 独立液态玻璃卡片」
+        let backdropOpacity: CGFloat = 0.40
+
+        let blur = NSVisualEffectView(frame: screen.frame)
+        blur.material = .hudWindow
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.isEmphasized = true
+        blur.alphaValue = backdropOpacity
+        blur.autoresizingMask = [.width, .height]
+        container.addSubview(blur)
+
+        // RETRO_DASHBOARD_LIQUID_BG=0 可退回纯毛玻璃，方便对比观感
+        let liquidBGEnabled = ProcessInfo.processInfo.environment["RETRO_DASHBOARD_LIQUID_BG"] != "0"
+        if #available(macOS 26.0, *), liquidBGEnabled {
+            let glass = NSGlassEffectView(frame: screen.frame)
+            glass.style = .clear
+            glass.cornerRadius = 0
+            glass.tintColor = NSColor(
+                calibratedRed: 0.55, green: 0.82, blue: 0.92, alpha: 1
+            ).withAlphaComponent(0.05)
+            glass.alphaValue = backdropOpacity
+            glass.autoresizingMask = [.width, .height]
+            container.addSubview(glass)
+        }
+
         let hosting = NSHostingView(
             rootView: DashboardMainView(state: state)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         )
+        hosting.frame = screen.frame
+        hosting.autoresizingMask = [.width, .height]
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
-        panel.contentView = hosting
+        container.addSubview(hosting)
+
+        panel.contentView = container
 
         return panel
     }
