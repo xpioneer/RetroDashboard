@@ -218,31 +218,19 @@ final class DashboardController {
         let container = NSView(frame: screen.frame)
         container.autoresizingMask = [.width, .height]
 
-        // 控制中心式背景：底只做很轻的磨砂，让后面的文字和图片依然看得清；
-        // 液态玻璃只出现在搜索框 / app 悬浮等控件上，而不是全屏糊一层。
-        let blurOpacity: CGFloat = 0.28
-        let glassOpacity: CGFloat = 0.06
+        // 控制中心的正确分层：背景只是"模糊"（磨砂、保留壁纸色彩、不发黑），
+        // 液态玻璃只属于搜索框 / app 悬浮等控件，全屏绝不叠玻璃折射层。
+        // blurAlpha 只控制模糊材质与原始画面的混合：太低文字清楚，太高盖实发黑。
+        let blurAlpha: CGFloat = 0.72
 
         let blur = NSVisualEffectView(frame: screen.frame)
         blur.material = .hudWindow
         blur.blendingMode = .behindWindow
         blur.state = .active
         blur.isEmphasized = true
-        blur.alphaValue = blurOpacity
+        blur.alphaValue = blurAlpha
         blur.autoresizingMask = [.width, .height]
         container.addSubview(blur)
-
-        // RETRO_DASHBOARD_LIQUID_BG=0 可退回纯毛玻璃，方便对比观感
-        let liquidBGEnabled = ProcessInfo.processInfo.environment["RETRO_DASHBOARD_LIQUID_BG"] != "0"
-        if #available(macOS 26.0, *), liquidBGEnabled {
-            let glass = NSGlassEffectView(frame: screen.frame)
-            glass.style = .clear
-            glass.cornerRadius = 0
-            glass.tintColor = .clear  // 全屏层不带色，避免壁纸被染蓝/压暗
-            glass.alphaValue = glassOpacity
-            glass.autoresizingMask = [.width, .height]
-            container.addSubview(glass)
-        }
 
         let hosting = NSHostingView(
             rootView: DashboardMainView(state: state)

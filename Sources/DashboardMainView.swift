@@ -97,11 +97,13 @@ struct DashboardMainView: View {
 
     private var vintageLighting: some View {
         ZStack {
-            // 极淡氛围：不要压掉底部的文字和图片，只留一点顶部亮雾与边缘层次
+            // 极淡氛围：提亮与暗角都很轻，避免压掉壁纸色彩，给玻璃折射留层次
+            Color.white.opacity(0.03)
+
             LinearGradient(
-                colors: [.white.opacity(0.05), Color.clear],
+                colors: [.white.opacity(0.06), Color.clear],
                 startPoint: .top,
-                endPoint: .init(x: 0.5, y: 0.50)
+                endPoint: .init(x: 0.5, y: 0.55)
             )
 
             RadialGradient(
