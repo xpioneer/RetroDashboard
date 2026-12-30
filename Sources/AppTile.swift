@@ -32,7 +32,7 @@ struct AppTile: View {
         .dashboardTileGlass(
             cornerRadius: 20 * uiScale,
             active: isHovered,
-            tint: aqua.opacity(0.18)
+            // tint: aqua.opacity(0.18)
         )
         .contentShape(RoundedRectangle(cornerRadius: 20 * uiScale, style: .continuous))
         .scaleEffect(isHovered ? 1.04 : 1.0)

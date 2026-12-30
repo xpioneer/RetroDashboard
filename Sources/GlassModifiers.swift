@@ -7,8 +7,11 @@ import SwiftUI
 
 @available(macOS 26.0, *)
 private func liquidGlassStyle(interactive: Bool, tint: Color?) -> Glass {
-    var style = interactive ? Glass.regular.interactive() : Glass.regular
-    if let tint { style = style.tint(tint) }
+    // 关键：Glass.regular 在深色外观下自带暗底，加上本 App 背景层是低不透明度的
+    // NSVisualEffectView(.behindWindow)，玻璃没有可折射的亮色内容，就会渲染成黑块。
+    // Glass.clear 不带暗底，只保留折射与高光，更接近通知中心里那种清透玻璃。
+    var style = interactive ? Glass.clear.interactive() : Glass.clear
+    style = style.tint(tint ?? .white.opacity(0.18))
     return style
 }
 
@@ -28,11 +31,25 @@ extension View {
                 liquidGlassStyle(interactive: interactive, tint: tint),
                 in: shape
             )
+                // 通知中心式玻璃表面：顶部渐亮 + 1px 高光边。
+                // 用固定结构的 overlay（只改 opacity），不触发玻璃层重建。
                 .overlay(
-                    shape.strokeBorder(
-                        .white.opacity(selected ? 0.38 : 0.0),
-                        lineWidth: 1
-                    )
+                    ZStack {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(selected ? 0.24 : 0.15),
+                                    Color.white.opacity(selected ? 0.08 : 0.04),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        shape.strokeBorder(
+                            .white.opacity(selected ? 0.50 : 0.34),
+                            lineWidth: 1
+                        )
+                    }
                 )
         } else {
             self.background(
@@ -51,7 +68,8 @@ extension View {
     @ViewBuilder
     func dashboardCircleGlass() -> some View {
         if #available(macOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: Circle())
+            self.glassEffect(liquidGlassStyle(interactive: true, tint: nil), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.34), lineWidth: 1))
         } else {
             self.background(Circle().fill(.white.opacity(0.10)))
                 .overlay(Circle().strokeBorder(.white.opacity(0.24), lineWidth: 1))
@@ -71,7 +89,26 @@ extension View {
         if #available(macOS 26.0, *) {
             let style: Glass = active ? liquidGlassStyle(interactive: true, tint: tint) : .identity
             self.glassEffect(style, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(active ? 0.28 : 0), lineWidth: 1))
+                // 悬浮时浮出明亮通透的玻璃面：顶部高光 + 白色亮边，
+                // 平时全透明；同样保持结构不变，只靠 opacity 切换，hover 不会失灵
+                .overlay(
+                    ZStack {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(active ? 0.24 : 0),
+                                    Color.white.opacity(active ? 0.08 : 0),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        shape.strokeBorder(
+                            .white.opacity(active ? 0.48 : 0),
+                            lineWidth: 1.2
+                        )
+                    }
+                )
         } else {
             self.background(shape.fill(.regularMaterial).opacity(active ? 1 : 0))
                 .overlay(shape.strokeBorder(.white.opacity(active ? 0.28 : 0), lineWidth: 1))

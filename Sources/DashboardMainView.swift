@@ -25,9 +25,9 @@ struct DashboardMainView: View {
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
 
-                gridTexture
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                // gridTexture
+                //     .ignoresSafeArea()
+                //     .allowsHitTesting(false)
 
                 // ③ 点空白处关闭
                 Color.clear
@@ -97,17 +97,18 @@ struct DashboardMainView: View {
 
     private var vintageLighting: some View {
         ZStack {
+            // 极淡氛围：不要压掉底部的文字和图片，只留一点顶部亮雾与边缘层次
             LinearGradient(
-                colors: [.white.opacity(0.045), Color.clear],
+                colors: [.white.opacity(0.05), Color.clear],
                 startPoint: .top,
-                endPoint: .init(x: 0.5, y: 0.42)
+                endPoint: .init(x: 0.5, y: 0.50)
             )
 
             RadialGradient(
-                colors: [Color.clear, Color.clear, Color.black.opacity(0.12)],
+                colors: [Color.clear, Color.clear, Color.black.opacity(0.04)],
                 center: .center,
-                startRadius: 180,
-                endRadius: 900
+                startRadius: 320,
+                endRadius: 1000
             )
         }
     }
@@ -164,9 +165,10 @@ struct DashboardMainView: View {
         .dashboardGlass(
             cornerRadius: 20 * scale,
             interactive: true,
-            tint: aqua.opacity(0.25)
+            // tint: aqua.opacity(0.25)
         )
-        .shadow(color: .black.opacity(0.25), radius: 20 * scale, y: 10 * scale)
+        // 重黑影会把玻璃压暗，改轻一点，让高光边和折射显出来
+        .shadow(color: .black.opacity(0.10), radius: 16 * scale, y: 6 * scale)
     }
 
     // MARK: 分页 slide（旧版 macOS Dashboard 的横向翻页）

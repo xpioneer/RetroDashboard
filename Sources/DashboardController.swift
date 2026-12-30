@@ -218,16 +218,17 @@ final class DashboardController {
         let container = NSView(frame: screen.frame)
         container.autoresizingMask = [.width, .height]
 
-        // 遮盖层不透明度：越小越透，能看清 Dashboard 后面的窗口/桌面
-        // 苹果通知中心的做法就是「低不透明度模糊底 + 独立液态玻璃卡片」
-        let backdropOpacity: CGFloat = 0.40
+        // 控制中心式背景：底只做很轻的磨砂，让后面的文字和图片依然看得清；
+        // 液态玻璃只出现在搜索框 / app 悬浮等控件上，而不是全屏糊一层。
+        let blurOpacity: CGFloat = 0.28
+        let glassOpacity: CGFloat = 0.06
 
         let blur = NSVisualEffectView(frame: screen.frame)
         blur.material = .hudWindow
         blur.blendingMode = .behindWindow
         blur.state = .active
         blur.isEmphasized = true
-        blur.alphaValue = backdropOpacity
+        blur.alphaValue = blurOpacity
         blur.autoresizingMask = [.width, .height]
         container.addSubview(blur)
 
@@ -237,10 +238,8 @@ final class DashboardController {
             let glass = NSGlassEffectView(frame: screen.frame)
             glass.style = .clear
             glass.cornerRadius = 0
-            glass.tintColor = NSColor(
-                calibratedRed: 0.55, green: 0.82, blue: 0.92, alpha: 1
-            ).withAlphaComponent(0.05)
-            glass.alphaValue = backdropOpacity
+            glass.tintColor = .clear  // 全屏层不带色，避免壁纸被染蓝/压暗
+            glass.alphaValue = glassOpacity
             glass.autoresizingMask = [.width, .height]
             container.addSubview(glass)
         }
