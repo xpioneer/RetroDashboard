@@ -1,100 +1,15 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Liquid Glass 兼容封装（macOS 26+ 用液态玻璃，旧系统回退到普通玻璃）
-// 全屏背景底（behindWindow 模糊 + NSGlassEffectView 液态玻璃折射）在
-// DashboardController.makeWindow 里作为原生层叠加在 NSHostingView 之下。
-
-@available(macOS 26.0, *)
-private func liquidGlassStyle(interactive: Bool, tint: Color?) -> Glass {
-    var style = interactive ? Glass.regular.interactive() : Glass.regular
-    if let tint { style = style.tint(tint) }
-    return style
-}
-
-extension View {
-
-    /// 把当前视图包成液态玻璃；旧系统回退到半透明底 + 描边
-    @ViewBuilder
-    func dashboardGlass(
-        cornerRadius: CGFloat,
-        interactive: Bool = false,
-        tint: Color? = nil,
-        selected: Bool = false
-    ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            self.glassEffect(
-                liquidGlassStyle(interactive: interactive, tint: tint),
-                in: shape
-            )
-                .overlay(
-                    shape.strokeBorder(
-                        .white.opacity(selected ? 0.38 : 0.0),
-                        lineWidth: 1
-                    )
-                )
-        } else {
-            self.background(
-                shape.fill(.white.opacity(selected ? 0.17 : 0.10))
-            )
-            .overlay(
-                shape.strokeBorder(
-                    .white.opacity(selected ? 0.32 : 0.14),
-                    lineWidth: 1
-                )
-            )
-        }
-    }
-
-    /// 圆形液态玻璃按钮
-    @ViewBuilder
-    func dashboardCircleGlass() -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: Circle())
-        } else {
-            self.background(Circle().fill(.white.opacity(0.10)))
-                .overlay(Circle().strokeBorder(.white.opacity(0.24), lineWidth: 1))
-        }
-    }
-
-    /// 平时完全透明、无边框；只有悬浮时才浮出液态玻璃。
-    /// 关键：视图结构始终不变，用 Glass.identity 关闭效果而不是用 if 分支增删视图，
-    /// 否则每次 hover 都会重建 AppKit 玻璃层 / tracking area，导致 hover 时灵时不灵。
-    @ViewBuilder
-    func dashboardTileGlass(
-        cornerRadius: CGFloat,
-        active: Bool,
-        tint: Color? = nil
-    ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            let style: Glass = active ? liquidGlassStyle(interactive: true, tint: tint) : .identity
-            self.glassEffect(style, in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(active ? 0.28 : 0), lineWidth: 1))
-        } else {
-            self.background(shape.fill(.regularMaterial).opacity(active ? 1 : 0))
-                .overlay(shape.strokeBorder(.white.opacity(active ? 0.28 : 0), lineWidth: 1))
-        }
-    }
-
-    /// macOS 26 的 GlassEffectContainer：让相邻玻璃元素产生光学折射/融合
-    @ViewBuilder
-    func dashboardGlassContainer(spacing: CGFloat = 16) -> some View {
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { self }
-        } else {
-            self
-        }
-    }
-}
-
 // MARK: - 主界面：macOS 26 液态玻璃全屏 Dashboard
+// 玻璃材质封装见 GlassModifiers.swift；尺寸计算见 DashboardLayout.swift
 
 struct DashboardMainView: View {
 
     @ObservedObject var state: DashboardState
     @State private var hoveredID: String?
+    /// 所有可点击元素的悬停集合：非空时显示手型指针，空时恢复箭头
+    @State private var hoveredTargets: Set<String> = []
 
     private let ink = Color(red: 0.96, green: 0.95, blue: 0.90)
     private let aqua = Color(red: 0.55, green: 0.82, blue: 0.92)
@@ -168,6 +83,14 @@ struct DashboardMainView: View {
         .animation(.easeOut(duration: 0.20), value: state.isPresented)
         .preferredColorScheme(.dark)
         .onAppear { state.loadIfNeeded() }
+        // 鼠标落在 app / 可点击按钮上 → 手型指针；离开或格子被搜索过滤掉 → 恢复箭头
+        .onChange(of: hoveredTargets) { _, targets in
+            if targets.isEmpty {
+                NSCursor.arrow.set()
+            } else {
+                NSCursor.pointingHand.set()
+            }
+        }
     }
 
     // MARK: 氛围层
@@ -215,18 +138,6 @@ struct DashboardMainView: View {
 
     // MARK: 搜索框：Liquid Glass
 
-    /// 以 1512×982（14" MacBook Pro 默认逻辑分辨率）为 1.0 基准的 UI 缩放系数：
-    /// 大屏上搜索框、输入框字号、app 名称、翻页指示器按比例放大
-    private func uiScale(for size: CGSize) -> CGFloat {
-        min(max(min(size.width / 1512, size.height / 982), 0.85), 2.2)
-    }
-
-    /// 顶部留白：按屏高百分比缩放 + 固定 20pt，保证大屏不会贴顶、小屏不会过空
-    /// body 与 slideMetrics 共用，避免搜索框下移后网格高度算错
-    private func topSpacing(for height: CGFloat) -> CGFloat {
-        max(24, height * 0.04) + 20
-    }
-
     private func searchBar(scale: CGFloat) -> some View {
         HStack(spacing: 14 * scale) {
             Image(systemName: "magnifyingglass")
@@ -245,6 +156,7 @@ struct DashboardMainView: View {
                         .foregroundStyle(ink.opacity(0.45))
                 }
                 .buttonStyle(.plain)
+                .modifier(HandCursor(id: "search-clear", targets: $hoveredTargets))
             }
         }
         .padding(.horizontal, 22 * scale)
@@ -258,54 +170,6 @@ struct DashboardMainView: View {
     }
 
     // MARK: 分页 slide（旧版 macOS Dashboard 的横向翻页）
-
-    private struct SlideMetrics {
-        let columns: Int
-        let rows: Int
-        let pageSize: Int
-        let slotWidth: CGFloat      // 单个槽位，6×4 槽位铺满整个网格区域
-        let slotHeight: CGFloat
-        let tileWidth: CGFloat      // 实际 app 格子，占槽位的 60%（缩小 40%）
-        let tileHeight: CGFloat
-        let gridWidth: CGFloat
-        let slideHeight: CGFloat
-        let iconSize: CGFloat
-        let uiScale: CGFloat
-    }
-
-    /// 固定 7×4 槽位铺满屏幕，app 格子与图标按 tileScale 缩放，留白更接近旧 Dashboard
-    private func slideMetrics(for size: CGSize) -> SlideMetrics {
-        let columns = 7
-        let rows = 4
-        let tileScale: CGFloat = 0.8
-        let sideMargin: CGFloat = 20
-        let gridWidth = max(320, size.width - sideMargin * 2)
-        let uiScale = uiScale(for: size)
-
-        let topInset = topSpacing(for: size.height) + 60 * uiScale   // 搜索框顶部留白 + 搜索框高度
-        let bottomInset: CGFloat = 36 * uiScale + 36 + 20 + 52        // 圆点 + 底栏 + 底部留白 + 三个 Spacer
-        let slideHeight = max(280, size.height - topInset - bottomInset)
-
-        let slotWidth = gridWidth / CGFloat(columns)
-        let slotHeight = slideHeight / CGFloat(rows)
-        let tileWidth = slotWidth * tileScale
-        let tileHeight = tileWidth //old: slotHeight * tileScale
-        let iconSize = max(48, min(tileHeight - 34 * uiScale, tileWidth * 0.66))
-
-        return SlideMetrics(
-            columns: columns,
-            rows: rows,
-            pageSize: columns * rows,
-            slotWidth: slotWidth,
-            slotHeight: slotHeight,
-            tileWidth: tileWidth,
-            tileHeight: tileHeight,
-            gridWidth: gridWidth,
-            slideHeight: slideHeight,
-            iconSize: iconSize,
-            uiScale: uiScale
-        )
-    }
 
     private func pagedSlides(geo: GeometryProxy, metrics: SlideMetrics) -> some View {
         let results = state.results
@@ -383,10 +247,13 @@ struct DashboardMainView: View {
                 .frame(width: metrics.tileWidth, height: metrics.tileHeight)
                 .contentShape(RoundedRectangle(cornerRadius: 20 * metrics.uiScale, style: .continuous))
                 .onHover { inside in
+                    let target = "tile:\(item.app.id)"
                     if inside {
                         hoveredID = item.app.id
-                    } else if hoveredID == item.app.id {
-                        hoveredID = nil
+                        hoveredTargets.insert(target)
+                    } else {
+                        if hoveredID == item.app.id { hoveredID = nil }
+                        hoveredTargets.remove(target)
                     }
                 }
                 .onTapGesture { state.launch(item.app) }
@@ -408,6 +275,7 @@ struct DashboardMainView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(state.currentPage <= 0)
+                    .modifier(HandCursor(id: "page-prev", targets: $hoveredTargets))
 
                     HStack(spacing: 6 * scale) {
                         ForEach(0..<pageCount, id: \.self) { page in
@@ -423,6 +291,7 @@ struct DashboardMainView: View {
                             }
                             .buttonStyle(.plain)
                             .help("第 \(page + 1) 页")
+                            .modifier(HandCursor(id: "page-dot:\(page)", targets: $hoveredTargets))
                         }
                     }
 
@@ -434,6 +303,7 @@ struct DashboardMainView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(state.currentPage >= pageCount - 1)
+                    .modifier(HandCursor(id: "page-next", targets: $hoveredTargets))
 
                     Text("\(min(state.currentPage + 1, pageCount)) / \(pageCount)")
                         .font(.system(size: 12 * scale, design: .monospaced))
@@ -506,45 +376,23 @@ struct DashboardMainView: View {
         }
         .buttonStyle(.plain)
         .help("重新扫描已安装的应用")
+        .modifier(HandCursor(id: "add-button", targets: $hoveredTargets))
     }
 }
 
-// MARK: - 单个 Liquid Glass widget
+// MARK: - 手型指针（统一由 hoveredTargets 驱动，避免多个控件交错切换时闪烁）
 
-struct AppTile: View {
+private struct HandCursor: ViewModifier {
+    let id: String
+    @Binding var targets: Set<String>
 
-    let app: AppItem
-    let ink: Color
-    let aqua: Color
-    let tileSize: CGSize
-    let iconSize: CGFloat
-    let uiScale: CGFloat
-    let isSelected: Bool
-    let isHovered: Bool
-
-    var body: some View {
-        VStack(spacing: 10 * uiScale) {
-            Image(nsImage: app.icon)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: iconSize, height: iconSize)
-                .shadow(color: .black.opacity(0.35), radius: 8 * uiScale, y: 5 * uiScale)
-
-            Text(app.name)
-                .font(.system(size: 13 * uiScale, weight: .medium))
-                .foregroundStyle(ink.opacity(isSelected || isHovered ? 1.0 : 0.84))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+    func body(content: Content) -> some View {
+        content.onHover { inside in
+            if inside {
+                targets.insert(id)
+            } else {
+                targets.remove(id)
+            }
         }
-        .frame(width: tileSize.width, height: tileSize.height)
-        .dashboardTileGlass(
-            cornerRadius: 20 * uiScale,
-            active: isHovered,
-            tint: aqua.opacity(0.18)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 20 * uiScale, style: .continuous))
-        .scaleEffect(isHovered ? 1.04 : 1.0)
-        .animation(.easeOut(duration: 0.14), value: isHovered)
     }
 }

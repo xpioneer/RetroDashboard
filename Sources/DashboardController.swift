@@ -51,6 +51,7 @@ final class DashboardController {
         guard let window = dashboardWindow, window.isVisible else { return }
 
         stopKeyMonitor()
+        NSCursor.arrow.set()  // 防止关闭瞬间残留手型指针
         animationToken += 1
         let token = animationToken
 

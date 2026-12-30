@@ -61,6 +61,9 @@ RETRO_DASHBOARD_AUTOSHOW=1 ./.build/debug/RetroDashboard
 |---|---|
 | `RetroDashboardApp.swift` | 入口、全局热键、**activationPolicy 修复**、调试开关 |
 | `DashboardController.swift` | 全屏 `NSPanel`、键盘事件、焦点诊断 |
-| `DashboardMainView.swift` | 毛玻璃背景、全屏布局、widget 网格 |
+| `DashboardMainView.swift` | 全屏布局、搜索框、横向分页、页码指示器 |
+| `DashboardLayout.swift` | `uiScale` / `topSpacing` / `SlideMetrics` 等布局尺寸计算（调大小、列数、边距来这里） |
+| `GlassModifiers.swift` | macOS 26 液态玻璃兼容封装（旧系统回退普通玻璃） |
+| `AppTile.swift` | 单个 app 格子视图 |
 | `SearchField.swift` | `NSTextField` 包装，每次显示强制夺回第一响应者 |
 | `DashboardState.swift` | 应用扫描、拼音索引、搜索排序、启动应用 |
