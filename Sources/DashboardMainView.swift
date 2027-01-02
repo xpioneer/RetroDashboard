@@ -191,34 +191,40 @@ struct DashboardMainView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { DashboardController.shared.closeDashboard() }
             } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
-                        ForEach(Array(pages.enumerated()), id: \.offset) { pageIndex, items in
-                            // alignment: .top = 每页内容顶部对齐（flex-start），
-                            // 最后一页不足整页时从第一行开始排，而不是垂直居中
-                            slideView(items: items, metrics: metrics)
-                                .frame(width: geo.size.width, height: metrics.slideHeight, alignment: .top)
-                                .id(pageIndex)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 0) {
+                            ForEach(Array(pages.enumerated()), id: \.offset) { pageIndex, items in
+                                // alignment: .top = 每页内容顶部对齐（flex-start），
+                                // 最后一页不足整页时从第一行开始排，而不是垂直居中
+                                slideView(items: items, metrics: metrics)
+                                    .frame(width: geo.size.width, height: metrics.slideHeight, alignment: .top)
+                                    .id(pageIndex)
+                            }
                         }
+                        .scrollTargetLayout()
                     }
-                    .scrollTargetLayout()
-                }
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: Binding(
-                    get: { Optional(state.currentPage) },
-                    set: { state.currentPage = $0 ?? 0 }
-                ))
-                .scrollIndicators(.hidden)
-                .frame(width: geo.size.width, height: metrics.slideHeight)
-                .clipShape(Rectangle())
-                // 点击分页区里 app 之外的空白处退出（旧版 Dashboard 的行为）；
-                // app 格子与圆点/箭头按钮有自己的手势，优先级更高，不会误关
-                .contentShape(Rectangle())
-                .onTapGesture { DashboardController.shared.closeDashboard() }
-                .onChange(of: state.currentPage) { _, page in
-                    let first = page * pageSize
-                    if first < results.count, state.selectedIndex / pageSize != page {
-                        state.selectedIndex = first
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition(id: Binding(
+                        get: { Optional(state.currentPage) },
+                        set: { state.currentPage = $0 ?? 0 }
+                    ))
+                    .scrollIndicators(.hidden)
+                    .frame(width: geo.size.width, height: metrics.slideHeight)
+                    .clipShape(Rectangle())
+                    // 点击分页区里 app 之外的空白处退出（旧版 Dashboard 的行为）；
+                    // app 格子与圆点/箭头按钮有自己的手势，优先级更高，不会误关
+                    .contentShape(Rectangle())
+                    .onTapGesture { DashboardController.shared.closeDashboard() }
+                    .onChange(of: state.currentPage) { _, page in
+                        // 点圆点/箭头时，用 easeInOut 平滑滚动到目标页（旧版翻页的丝滑感）
+                        withAnimation(.easeInOut(duration: 0.32)) {
+                            proxy.scrollTo(page, anchor: .leading)
+                        }
+                        let first = page * pageSize
+                        if first < results.count, state.selectedIndex / pageSize != page {
+                            state.selectedIndex = first
+                        }
                     }
                 }
             }

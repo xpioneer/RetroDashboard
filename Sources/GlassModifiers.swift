@@ -76,7 +76,7 @@ extension View {
         }
     }
 
-    /// 平时完全透明、无边框；只有悬浮时才浮出液态玻璃。
+    /// 平时完全透明、无边框；只有悬浮时才浮出与搜索框同款的液态玻璃。
     /// 关键：视图结构始终不变，用 Glass.identity 关闭效果而不是用 if 分支增删视图，
     /// 否则每次 hover 都会重建 AppKit 玻璃层 / tracking area，导致 hover 时灵时不灵。
     @ViewBuilder
@@ -87,24 +87,24 @@ extension View {
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if #available(macOS 26.0, *) {
+            // 与搜索框 dashboardGlass 同款：中性白 tint + 顶部渐亮 + 白色亮边，
+            // 悬浮时用更强的渐变/描边，让玻璃浮出得更润、更通透
             let style: Glass = active ? liquidGlassStyle(interactive: true, tint: tint) : .identity
             self.glassEffect(style, in: shape)
-                // 悬浮时浮出明亮通透的玻璃面：顶部高光 + 白色亮边，
-                // 平时全透明；同样保持结构不变，只靠 opacity 切换，hover 不会失灵
                 .overlay(
                     ZStack {
                         shape.fill(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(active ? 0.24 : 0),
-                                    Color.white.opacity(active ? 0.08 : 0),
+                                    Color.white.opacity(active ? 0.28 : 0),
+                                    Color.white.opacity(active ? 0.10 : 0),
                                 ],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
                         )
                         shape.strokeBorder(
-                            .white.opacity(active ? 0.48 : 0),
+                            .white.opacity(active ? 0.55 : 0),
                             lineWidth: 1.2
                         )
                     }
